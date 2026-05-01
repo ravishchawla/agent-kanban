@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Agent Kanban</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header>
+    <h1>Agent Kanban</h1>
+    <div class="header-actions">
+      <span id="tick-info" class="muted"></span>
+      <button id="tick-now-btn" class="btn">Run tick now</button>
+      <button id="new-task-btn" class="btn primary">+ New task</button>
+    </div>
+  </header>
+
+  <main id="board">
+    <section class="column" data-status="todo">
+      <h2>To do <span class="count" id="count-todo">0</span></h2>
+      <div class="cards" data-dropzone="todo"></div>
+    </section>
+    <section class="column" data-status="in_progress">
+      <h2>In progress <span class="count" id="count-in_progress">0</span></h2>
+      <div class="cards" data-dropzone="in_progress"></div>
+    </section>
+    <section class="column done-col" data-status="done">
+      <h2>Done <span class="count" id="count-done">0</span></h2>
+      <div class="cards" data-dropzone="done"></div>
+    </section>
+  </main>
+
+  <!-- Task modal (create / edit / view) -->
+  <dialog id="task-modal">
+    <form method="dialog" id="task-form">
+      <h3 id="modal-title">New task</h3>
+
+      <label>Title
+        <input type="text" name="title" id="f-title" required />
+      </label>
+
+      <label>Description
+        <textarea name="description" id="f-description" rows="6"
+                  placeholder="What should the agent actually do?"></textarea>
+      </label>
+
+      <label>Assignee
+        <select name="assignee" id="f-assignee"></select>
+      </label>
+
+      <div id="agent-help" class="muted small"></div>
+
+      <section id="notes-section" hidden>
+        <h4>Notes &amp; activity</h4>
+        <div id="notes-list"></div>
+        <textarea id="new-note" rows="3" placeholder="Add a note..."></textarea>
+        <button type="button" id="add-note-btn" class="btn">Add note</button>
+      </section>
+
+      <footer class="modal-footer">
+        <button type="button" id="delete-btn" class="btn danger" hidden>Delete</button>
+        <span class="spacer"></span>
+        <button type="button" id="cancel-btn" class="btn">Cancel</button>
+        <button type="submit" id="save-btn" class="btn primary">Save</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
