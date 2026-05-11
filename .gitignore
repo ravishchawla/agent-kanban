@@ -2,8 +2,25 @@ __pycache__/
 *.pyc
 .venv/
 venv/
-data/*.db
-data/*.db-journal
-logs/*.log
+
+# Local state — fully ignored
+logs/
+data/
+wiki/
+
+# Secrets and local config
 .env
+.env.local
+*.yml
+*.yaml
+mcp-configs/
+
+# Allow committed templates
+!.env.example
+
+# OS / editor
 .DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo

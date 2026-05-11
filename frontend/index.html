@@ -5,36 +5,136 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Agent Kanban</title>
   <link rel="stylesheet" href="/static/style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/marked@11/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
+  <script>
+    // Set theme before paint to avoid a flash.
+    (function () {
+      const saved = localStorage.getItem("theme");
+      const sys = window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", saved || sys);
+    })();
+  </script>
 </head>
 <body>
   <header>
     <h1>Agent Kanban</h1>
     <div class="header-actions">
-      <span id="tick-info" class="muted"></span>
-      <button id="tick-now-btn" class="btn">Run tick now</button>
-      <button id="new-task-btn" class="btn primary">+ New task</button>
+      <div class="popover-anchor">
+        <button id="workers-btn" class="btn" type="button" title="Worker pool status">
+          Workers <span id="workers-summary" class="count-pill"></span>
+        </button>
+        <div id="workers-popover" class="popover" role="menu" hidden>
+          <div id="workers-popover-body"></div>
+        </div>
+      </div>
+      <div class="popover-anchor">
+        <button id="bell-btn" class="btn icon-btn" type="button"
+                aria-label="Notifications" title="Recent completions">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/>
+            <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>
+          </svg>
+          <span id="bell-dot" class="bell-dot" hidden></span>
+        </button>
+        <div id="bell-popover" class="popover" role="menu" hidden>
+          <div id="bell-popover-body"></div>
+        </div>
+      </div>
+      <button id="memory-btn" class="btn" type="button" title="Open the wiki memory">
+        Memory
+      </button>
+      <button id="tools-btn" class="btn" type="button" title="Browse all MCP tools">
+        Tools
+      </button>
+      <div class="popover-anchor">
+        <button id="archive-btn" class="btn" type="button"
+                title="Archived tasks" aria-haspopup="true" aria-expanded="false">
+          Archive <span id="archive-count" class="count-pill"></span>
+        </button>
+        <div id="archive-popover" class="popover" role="menu" hidden>
+          <div id="archive-popover-body"></div>
+        </div>
+      </div>
+      <button id="settings-btn" class="btn icon-btn" type="button"
+              aria-label="Settings" title="Settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3"/>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+        </svg>
+      </button>
+      <button id="theme-toggle" class="btn icon-btn" type="button"
+              aria-label="Toggle theme" title="Toggle theme">
+        <svg id="theme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg>
+      </button>
+      <button id="new-task-btn" class="btn primary">+ New</button>
     </div>
   </header>
 
-  <main id="board">
-    <section class="column" data-status="todo">
-      <h2>To do <span class="count" id="count-todo">0</span></h2>
-      <div class="cards" data-dropzone="todo"></div>
-    </section>
-    <section class="column" data-status="in_progress">
-      <h2>In progress <span class="count" id="count-in_progress">0</span></h2>
-      <div class="cards" data-dropzone="in_progress"></div>
-    </section>
-    <section class="column done-col" data-status="done">
-      <h2>Done <span class="count" id="count-done">0</span></h2>
-      <div class="cards" data-dropzone="done"></div>
+  <main id="layout">
+    <aside id="recurring-rail">
+      <div class="rail-header">
+        <h2>Recurring <span class="count" id="count-recurring">0</span></h2>
+        <button type="button" id="new-recurring-btn" class="btn small-btn"
+                title="New recurring template">+</button>
+      </div>
+      <div class="rail-body" id="recurring-list"></div>
+    </aside>
+
+    <section id="board">
+      <section class="column" data-status="todo">
+        <h2>To do <span class="count" id="count-todo">0</span></h2>
+        <div class="cards" data-dropzone="todo"></div>
+      </section>
+      <section class="column" data-status="in_progress">
+        <h2>In progress <span class="count" id="count-in_progress">0</span></h2>
+        <div class="cards" data-dropzone="in_progress"></div>
+      </section>
+      <section class="column done-col" data-status="done">
+        <h2>
+          <span>Done <span class="count" id="count-done">0</span></span>
+          <button type="button" id="sweep-btn" class="btn small-btn icon-btn"
+                  title="Sweep done items into Archive" aria-label="Sweep to archive">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M19 8 14.5 4 6 12.5l-3 7 7-3z"/>
+              <path d="m14 14 4 4"/>
+              <path d="M3 22h18"/>
+            </svg>
+          </button>
+        </h2>
+        <div class="cards" data-dropzone="done"></div>
+      </section>
     </section>
   </main>
 
-  <!-- Task modal (create / edit / view) -->
-  <dialog id="task-modal">
-    <form method="dialog" id="task-form">
-      <h3 id="modal-title">New task</h3>
+  <!-- Unified create/edit modal: handles both one-off tasks and recurring templates -->
+  <dialog id="entry-modal">
+    <form method="dialog" id="entry-form">
+      <h3 id="modal-title">New</h3>
+
+      <!-- Run mode: only editable on create -->
+      <div id="mode-row" class="segmented" role="tablist" aria-label="Run mode">
+        <label class="seg">
+          <input type="radio" name="mode" value="once" checked />
+          <span>Run once</span>
+        </label>
+        <label class="seg">
+          <input type="radio" name="mode" value="epic" />
+          <span>Epic</span>
+        </label>
+        <label class="seg">
+          <input type="radio" name="mode" value="recurring" />
+          <span>Recurring</span>
+        </label>
+      </div>
+      <div id="epic-help" class="muted small" hidden>
+        The agent will break this down into smaller sub-stories and queue them
+        as new tasks. Each sub-story gets the epic's wiki page as context.
+      </div>
 
       <label>Title
         <input type="text" name="title" id="f-title" required />
@@ -49,8 +149,63 @@
         <select name="assignee" id="f-assignee"></select>
       </label>
 
+      <label id="f-model-row" hidden>Model
+        <select id="f-model"></select>
+      </label>
+
       <div id="agent-help" class="muted small"></div>
 
+      <label>Wiki category
+        <input type="text" id="f-category" list="category-suggestions"
+               placeholder="research/anthropic — leave blank for inbox"/>
+      </label>
+      <datalist id="category-suggestions"></datalist>
+
+      <!-- Tools (MCP servers) the agent has access to for this task. -->
+      <div id="tools-section">
+        <label class="tools-label">Tools (MCP servers)</label>
+        <div id="tools-chips" class="chips"></div>
+        <div class="muted small" id="tools-empty-hint" hidden>
+          No MCP servers configured. Add some in
+          <a href="#" id="tools-open-settings">Settings</a>.
+        </div>
+      </div>
+
+      <!-- Schedule controls: visible only when mode=recurring -->
+      <fieldset id="schedule-fieldset" hidden>
+        <legend>Schedule</legend>
+        <div class="schedule-tabs">
+          <label class="radio-pill">
+            <input type="radio" name="kind" value="interval" checked />
+            <span>Every</span>
+          </label>
+          <label class="radio-pill">
+            <input type="radio" name="kind" value="cron" />
+            <span>Cron expression</span>
+          </label>
+        </div>
+
+        <div id="interval-row" class="schedule-row">
+          <input type="number" id="f-interval-n" min="1" value="30" />
+          <select id="f-interval-unit">
+            <option value="m">minutes</option>
+            <option value="h">hours</option>
+            <option value="d">days</option>
+          </select>
+        </div>
+
+        <div id="cron-row" class="schedule-row" hidden>
+          <input type="text" id="f-cron-expr" placeholder="0 9 * * 1-5" />
+          <span class="muted small">5-field cron (min hour dom mon dow)</span>
+        </div>
+
+        <label class="checkbox-label">
+          <input type="checkbox" id="f-enabled" checked />
+          <span>Enabled</span>
+        </label>
+      </fieldset>
+
+      <!-- Notes only show for existing tasks -->
       <section id="notes-section" hidden>
         <h4>Notes &amp; activity</h4>
         <div id="notes-list"></div>
@@ -60,9 +215,188 @@
 
       <footer class="modal-footer">
         <button type="button" id="delete-btn" class="btn danger" hidden>Delete</button>
+        <button type="button" id="run-now-btn" class="btn" hidden>Run now</button>
         <span class="spacer"></span>
         <button type="button" id="cancel-btn" class="btn">Cancel</button>
         <button type="submit" id="save-btn" class="btn primary">Save</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Tools panel: list of all MCP tools grouped by server -->
+  <aside id="tools-panel" aria-hidden="true">
+    <header class="memory-header">
+      <h3>Tools</h3>
+      <button type="button" id="tools-close-btn" class="btn icon-btn" aria-label="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+        </svg>
+      </button>
+    </header>
+    <div id="tools-body" class="tools-body"></div>
+  </aside>
+
+  <!-- Memory / wiki viewer (right-side slide-in panel, not modal) -->
+  <aside id="memory-panel" aria-hidden="true">
+    <header class="memory-header">
+      <h3>Memory</h3>
+      <button type="button" id="memory-close-btn" class="btn icon-btn" aria-label="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+        </svg>
+      </button>
+    </header>
+    <div class="memory-body">
+      <aside id="memory-index" class="memory-pane"></aside>
+      <main id="memory-page" class="memory-pane memory-content"></main>
+    </div>
+  </aside>
+
+<!-- Right-side detail panel for Done/Failed tasks -->
+  <aside id="task-detail" aria-hidden="true">
+    <header class="detail-header">
+      <div>
+        <div class="detail-status" id="detail-status"></div>
+        <h2 id="detail-title"></h2>
+      </div>
+      <button type="button" id="detail-close" class="btn icon-btn" aria-label="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+        </svg>
+      </button>
+    </header>
+
+    <div class="detail-body">
+      <section class="detail-meta-grid" id="detail-meta-grid"></section>
+
+      <section id="detail-cost-section" hidden>
+        <h3>Cost &amp; usage</h3>
+        <div id="detail-cost-body"></div>
+      </section>
+
+      <section id="detail-tools-section" hidden>
+        <h3>Tools used</h3>
+        <div id="detail-tools-body" class="chips"></div>
+      </section>
+
+      <section id="detail-description-section" hidden>
+        <h3>Prompt</h3>
+        <pre id="detail-description-body" class="detail-prose"></pre>
+      </section>
+
+      <section>
+        <h3>Notes &amp; activity</h3>
+        <div id="detail-notes"></div>
+      </section>
+
+      <section id="detail-debug-section">
+        <h3>
+          <span>Debug</span>
+          <span class="debug-actions">
+            <button type="button" id="detail-debug-copy" class="btn small-btn" hidden>Copy</button>
+            <button type="button" id="detail-debug-toggle" class="btn small-btn">View log</button>
+          </span>
+        </h3>
+        <div id="detail-debug-meta" class="muted small"></div>
+        <pre id="detail-debug-body" class="debug-log" hidden></pre>
+      </section>
+    </div>
+
+    <footer class="detail-footer">
+      <button type="button" id="detail-delete" class="btn danger">Delete</button>
+      <span class="spacer"></span>
+      <button type="button" id="detail-archive" class="btn">Archive</button>
+      <button type="button" id="detail-rerun" class="btn">Re-run</button>
+    </footer>
+  </aside>
+
+  <!-- Settings: tick frequency + MCP server list -->
+  <dialog id="settings-modal">
+    <h3 style="margin: 0 0 12px;">Settings</h3>
+
+    <section class="settings-section">
+      <h4>Scheduler</h4>
+      <label class="inline-label">Tick every
+        <input type="number" id="set-tick" min="1" max="10080" step="1" />
+        <span>minutes</span>
+        <button type="button" id="set-tick-save" class="btn small-btn">Save</button>
+        <span id="set-tick-status" class="muted small"></span>
+      </label>
+    </section>
+
+    <section class="settings-section">
+      <div class="cron-list-header">
+        <h4 style="margin: 0;">MCP servers</h4>
+        <button type="button" id="new-mcp-btn" class="btn primary">+ Add server</button>
+      </div>
+      <div class="muted small" style="margin-bottom: 12px;">
+        Remote MCP servers tasks can use. Attach them to tasks or recurring
+        templates to give the agent their tools.
+      </div>
+      <div id="mcp-list"></div>
+    </section>
+
+    <footer class="modal-footer">
+      <span class="spacer"></span>
+      <button type="button" id="settings-close-btn" class="btn">Close</button>
+    </footer>
+  </dialog>
+
+  <!-- MCP server edit modal -->
+  <dialog id="mcp-modal">
+    <form method="dialog" id="mcp-form">
+      <h3 id="mcp-modal-title">New MCP server</h3>
+
+      <label>Name
+        <input type="text" id="mf-name" required placeholder="reddit"/>
+      </label>
+
+      <label>Transport
+        <select id="mf-transport">
+          <option value="http">HTTP (Streamable)</option>
+          <option value="sse">SSE</option>
+        </select>
+      </label>
+
+      <label>URL
+        <input type="url" id="mf-url" required
+               placeholder="https://mcp.example.com/sse"/>
+      </label>
+
+      <fieldset class="schedule-fieldset">
+        <legend>Custom headers</legend>
+        <div id="mf-headers"></div>
+        <button type="button" id="mf-add-header" class="btn">+ Header</button>
+        <div class="muted small" style="margin-top: 6px;">
+          Bearer tokens, API keys, etc. Sent with every MCP request.
+        </div>
+      </fieldset>
+
+      <fieldset id="mf-oauth-section" class="schedule-fieldset" hidden>
+        <legend>OAuth (Dynamic Client Registration)</legend>
+        <div id="mf-oauth-status" class="muted small"></div>
+        <div style="display:flex; gap:8px; margin-top: 8px;">
+          <button type="button" id="mf-oauth-start" class="btn">Authenticate</button>
+          <button type="button" id="mf-oauth-clear" class="btn">Clear tokens</button>
+        </div>
+      </fieldset>
+
+      <label class="checkbox-label">
+        <input type="checkbox" id="mf-enabled" checked />
+        <span>Enabled</span>
+      </label>
+
+      <div id="mf-test-result" class="muted small"></div>
+
+      <footer class="modal-footer">
+        <button type="button" id="mf-delete-btn" class="btn danger" hidden>Delete</button>
+        <button type="button" id="mf-verify-btn" class="btn">Verify connection</button>
+        <span class="spacer"></span>
+        <button type="button" id="mf-cancel-btn" class="btn">Cancel</button>
+        <button type="submit" id="mf-save-btn" class="btn primary">Save</button>
       </footer>
     </form>
   </dialog>
