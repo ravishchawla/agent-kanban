@@ -17,6 +17,7 @@ mcp-configs/
 
 # Allow committed templates
 !.env.example
+!agents.example.yml
 
 # OS / editor
 .DS_Store

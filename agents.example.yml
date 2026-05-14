@@ -1,0 +1,112 @@
+# Template agent registry. Copy this file to `agents.yml` and customize.
+# `agents.yml` is gitignored; this template is what new contributors start from.
+#
+# Each agent has:
+#   type:         cli | openai_compat | webhook | human
+#   tier:         free | paid     (label only — shown as a badge in the UI)
+#   can_spawn_to: [...]           (agents this one may assign new tasks to;
+#                                  empty / omitted = cannot spawn anything.
+#                                  The pseudo-assignee `human` is always allowed.)
+#   workers:      int             (how many parallel claim loops; default 1)
+#   description:  shown in tooltips / pickers
+#
+# Token substitution in argv / urls:
+#   {{PROMPT}}    — full prompt body
+#   {{TASK_ID}}   — id of the task being dispatched
+#   {{API_BASE}}  — base url the agent can call back to (http://127.0.0.1:PORT)
+
+agents:
+
+  # Always present. Tasks assigned to `human` sit on the board until you
+  # work them yourself — they are never auto-dispatched.
+  human:
+    type: human
+    tier: free
+    description: "Manual. Tasks assigned here are not auto-dispatched."
+
+  # ---- Subprocess CLI agents -------------------------------------------------
+  # Invoked as `<argv...>`. Prompt is passed via `{{PROMPT}}` substitution.
+  # stdout is captured as the task's note; non-zero exit marks it failed.
+
+  claude-code:
+    type: cli
+    tier: paid
+    can_spawn_to: [qwen-local]
+    description: "Anthropic Claude Code CLI in headless mode."
+    workers: 1
+    argv: ["claude", "-p", "{{PROMPT}}", "--permission-mode", "acceptEdits",
+           "--output-format", "json"]
+    # If the task has MCP servers attached, we write a temp .mcp.json and
+    # append `<mcp_config_arg> <path>`. `<allowed_tools_arg> <csv>` lists
+    # the native tools the agent is allowed to use for this task.
+    mcp_config_arg: "--mcp-config"
+    allowed_tools_arg: "--allowedTools"
+    # Parses cost + token usage from the agent's structured output.
+    cost_extractor: "claude-code-json"
+    # Per-task model override: `<model_arg> <task.model>` appended at dispatch.
+    model_arg: "--model"
+    default_model: "sonnet"
+    available_models:
+      - { id: "haiku",  name: "Haiku — fastest, cheapest" }
+      - { id: "sonnet", name: "Sonnet — balanced (default)" }
+      - { id: "opus",   name: "Opus — most capable" }
+    # Built-in tools the agent can use without an MCP server.
+    native_tools:
+      - { id: "WebSearch", name: "Web Search", description: "Built-in web search." }
+      - { id: "WebFetch",  name: "Web Fetch",  description: "Fetch a URL." }
+      - { id: "Bash",      name: "Bash",       description: "Run shell commands." }
+      - { id: "Read",      name: "Read file",  description: "Read from workspace." }
+      - { id: "Write",     name: "Write file", description: "Create or overwrite a file." }
+      - { id: "Edit",      name: "Edit file",  description: "In-place file edit." }
+      - { id: "Glob",      name: "Glob",       description: "Find files by pattern." }
+      - { id: "Grep",      name: "Grep",       description: "Search file contents." }
+    timeout_seconds: 1800
+
+  codex:
+    type: cli
+    tier: paid
+    can_spawn_to: [qwen-local]
+    description: "OpenAI Codex CLI."
+    argv: ["codex", "exec", "--skip-git-repo-check", "{{PROMPT}}"]
+    timeout_seconds: 1800
+
+  # ---- OpenAI-compatible HTTP endpoints --------------------------------------
+  # Anything that speaks `/v1/chat/completions` (Ollama, vLLM, LiteLLM, etc.).
+  # Supports tool-calling loops when MCP servers are attached to the task.
+
+  qwen-local:
+    type: openai_compat
+    tier: free
+    can_spawn_to: [qwen-local]
+    description: "Local Qwen via Ollama (OpenAI-compatible endpoint)."
+    workers: 2
+    api_base: "https://your-ollama-host/v1"     # <-- change this
+    model: "qwen3.6:35b-192k"
+    default_model: "qwen3.6:35b-192k"
+    available_models:
+      - { id: "qwen3.6:35b-192k", name: "Qwen 3.6 35B (192k ctx)" }
+      - { id: "qwen3.6:14b-192k", name: "Qwen 3.6 14B (192k ctx)" }
+      - { id: "qwen3.6:7b",       name: "Qwen 3.6 7B" }
+    # Name of env var holding the bearer token. Omit if endpoint is open.
+    api_key_env: OLLAMA_API_KEY
+    # Per-token rates for cost reporting. Defaults applied if omitted.
+    cost_per_input_token:  0.0000005    # $0.50 / 1M tokens
+    cost_per_output_token: 0.0000015    # $1.50 / 1M tokens
+    # Most OpenAI-compatible endpoints don't expose provider-side tools.
+    native_tools: []
+    timeout_seconds: 900
+
+  # ---- Webhook agents --------------------------------------------------------
+  # POSTs the prompt to a URL you control. Reply body is captured as the note.
+
+  personal:
+    type: webhook
+    tier: paid
+    can_spawn_to: [qwen-local]
+    description: "Personal agent via webhook. Set WEBHOOK_URL env var."
+    url_env: WEBHOOK_URL
+    timeout_seconds: 600
+
+# Legacy polling fallback. Workers handle dispatch continuously now; this is
+# only consulted if you re-enable the old polling tick. Safe to leave as-is.
+tick_minutes: 20

@@ -316,15 +316,18 @@ def create_task(payload: TaskCreateIn, s: Session = Depends(db_session)):
     if not config.agent_exists(payload.assignee):
         raise HTTPException(400, f"Unknown assignee: {payload.assignee}")
 
-    # Cost protection: agent-created tasks may only target free-tier assignees.
+    # Cost protection: agents may only spawn to assignees they've been
+    # explicitly granted (via can_spawn_to: in agents.yml). `human` is
+    # always permitted as an escape hatch for follow-ups needing review.
     if payload.created_by != "human":
         if not config.agent_exists(payload.created_by):
             raise HTTPException(400, f"Unknown creator agent: {payload.created_by}")
-        if not config.is_free_tier(payload.assignee):
+        allowed = config.allowed_spawn_targets(payload.created_by)
+        if payload.assignee != "human" and payload.assignee not in allowed:
             raise HTTPException(
                 403,
-                f"Agent '{payload.created_by}' may only create tasks assigned to "
-                f"free-tier agents. '{payload.assignee}' is not free-tier."
+                f"Agent '{payload.created_by}' may not spawn to "
+                f"'{payload.assignee}'. Allowed: {', '.join(allowed) or 'none'}."
             )
 
     t = Task(

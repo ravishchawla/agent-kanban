@@ -62,11 +62,6 @@ SUBTASK_BLOCK_RE = re.compile(
 )
 
 
-def _free_tier_agents() -> list[str]:
-    return [n for n, a in config.agent_registry().items()
-            if a.get("tier") == "free" and a.get("type") != "human"]
-
-
 def _available_mcp_servers_summary() -> list[dict]:
     """Snapshot enabled MCP servers as a small dict the prompt can render."""
     from .db import MCPServer, get_session
@@ -76,12 +71,12 @@ def _available_mcp_servers_summary() -> list[dict]:
                  "url": m.url} for m in rows]
 
 
-def _native_tools_per_agent() -> dict[str, list[dict]]:
+def _native_tools_for(agent_names: list[str]) -> dict[str, list[dict]]:
+    registry = config.agent_registry()
     out: dict[str, list[dict]] = {}
-    for name, cfg in config.agent_registry().items():
+    for name in agent_names:
+        cfg = registry.get(name) or {}
         if cfg.get("type") == "human":
-            continue
-        if cfg.get("tier") != "free":
             continue
         nt = cfg.get("native_tools") or []
         if nt:
@@ -90,9 +85,9 @@ def _native_tools_per_agent() -> dict[str, list[dict]]:
 
 
 def build_prompt(task: Task) -> str:
-    free_agents = _free_tier_agents()
+    allowed_assignees = config.allowed_spawn_targets(task.assignee)
     mcp_servers = _available_mcp_servers_summary()
-    native_per_agent = _native_tools_per_agent()
+    native_per_agent = _native_tools_for(allowed_assignees)
     assignee_cfg = config.agent_registry().get(task.assignee, {})
     agent_type = assignee_cfg.get("type", "")
     has_shell = agent_type == "cli"
@@ -108,7 +103,7 @@ def build_prompt(task: Task) -> str:
             tool_ids = ", ".join(t.get("id", "") for t in tools)
             native_lines += f"  - {agent_name}: {tool_ids}\n"
     else:
-        native_lines = "  (no free-tier agents have native tools)\n"
+        native_lines = "  (no allowed assignees have native tools)\n"
 
     # Epics dispatch in two phases:
     #   1. decompose — no children yet → break the work down.
@@ -119,7 +114,7 @@ def build_prompt(task: Task) -> str:
         all_done = bool(children) and all(c["status"] in terminal for c in children)
         if all_done:
             return _build_epic_summarize_prompt(task, children)
-        return _build_epic_prompt(task, free_agents, mcp_lines, native_lines)
+        return _build_epic_prompt(task, allowed_assignees, mcp_lines, native_lines)
 
     # Sub-tasks of an epic get the epic's wiki page (or fields) prepended for context.
     epic_context = _epic_context_for_subtask(task)
@@ -156,6 +151,7 @@ That message is saved as the note on this task. (You don't have shell or
 HTTP access, so just write the report; the system stores it.)"""
     )
 
+    example_assignee = allowed_assignees[0] if allowed_assignees else "human"
     body = f"""You are an autonomous agent picking up a task from a kanban board.
 
 # Your task (id={task.id})
@@ -186,7 +182,7 @@ Each turn, you produce EITHER a `tool_calls` field OR a final answer in
 # Creating follow-up subtasks
 If, while working, you identify follow-up work, you may create subtasks.
 Allowed assignees:
-  - free-tier agent: {", ".join(free_agents) or "(none configured)"}
+  - agents: {", ".join(allowed_assignees) or "(none configured)"}
   - the special assignee `human` — use this when a step requires manual action
     (write code, run a command, talk to a person). Human-assigned tasks land
     on the board for someone to pick up; they are NOT auto-dispatched.
@@ -197,20 +193,20 @@ ONLY tools relevant to the subtask — leave out tools that aren't needed.
 Available MCP servers (refer to by `id`):
 {mcp_lines}
 
-Native tools available to each free-tier agent (refer to by `id`):
+Native tools available to each allowed assignee (refer to by `id`):
 {native_lines.rstrip()}
 
 Two ways to create a subtask:
   A) HTTP:
        curl -X POST {API_BASE}/api/tasks \\
             -H 'Content-Type: application/json' \\
-            -d '{{"title":"...","description":"...","assignee":"qwen-local","created_by":"<your-agent-name>","parent_task_id":{task.id},"mcp_server_ids":[1],"native_tools":[]}}'
+            -d '{{"title":"...","description":"...","assignee":"{example_assignee}","created_by":"<your-agent-name>","parent_task_id":{task.id},"mcp_server_ids":[1],"native_tools":[]}}'
 
   B) Print a fenced JSON block at the end of your output. `mcp_server_ids`,
      `native_tools`, and `category` are all OPTIONAL — omit them or pass empty
      arrays if no tools are needed.
        ```subtasks-json
-       [{{"title":"...","description":"...","assignee":"qwen-local","mcp_server_ids":[1],"native_tools":[]}}]
+       [{{"title":"...","description":"...","assignee":"{example_assignee}","mcp_server_ids":[1],"native_tools":[]}}]
        ```
 
 Now do the task. Be concise in your final report.
@@ -321,8 +317,9 @@ finished after this.
 """
 
 
-def _build_epic_prompt(task: Task, free_agents: list[str],
+def _build_epic_prompt(task: Task, allowed_assignees: list[str],
                         mcp_lines: str, native_lines: str) -> str:
+    example_assignee = allowed_assignees[0] if allowed_assignees else "human"
     return f"""You are an autonomous PROJECT PLANNER picking up an EPIC from a kanban board.
 
 # Your epic (id={task.id})
@@ -345,7 +342,7 @@ JSON block listing the sub-stories. Each item must include:
   - title: short, action-oriented title
   - description: detailed prompt for the agent who picks this up. Include
     enough context that they can succeed without asking clarifying questions.
-  - assignee: free-tier agent name. Allowed: {", ".join(free_agents) or "(none configured)"}
+  - assignee: must be one of: {", ".join(allowed_assignees) or "(none configured)"}
 
 Optional fields per sub-story:
   - mcp_server_ids: list of MCP server ids the sub-story should have
@@ -355,15 +352,15 @@ Optional fields per sub-story:
 Available MCP servers (refer to by `id`):
 {mcp_lines}
 
-Native tools available to each free-tier agent (refer to by `id`):
+Native tools available to each allowed assignee (refer to by `id`):
 {native_lines.rstrip()}
 
 Final output format (be precise — the parser is regex-driven):
 
 ```subtasks-json
 [
-  {{"title":"...","description":"...","assignee":"qwen-local"}},
-  {{"title":"...","description":"...","assignee":"qwen-local","mcp_server_ids":[1]}}
+  {{"title":"...","description":"...","assignee":"{example_assignee}"}},
+  {{"title":"...","description":"...","assignee":"{example_assignee}","mcp_server_ids":[1]}}
 ]
 ```
 
@@ -884,11 +881,12 @@ def dispatch_task(task_id: int) -> None:
                            body=f"Skipped subtask '{sub.get('title')}': "
                                 f"unknown assignee '{assignee}'"))
                 continue
-            if not config.is_free_tier(assignee):
+            allowed = config.allowed_spawn_targets(agent_name)
+            if assignee != "human" and assignee not in allowed:
                 s.add(Note(task_id=task.id, author="system",
                            body=f"Blocked subtask '{sub.get('title')}': "
-                                f"assignee '{assignee}' is not free-tier "
-                                f"(agents may only spawn free-tier work)"))
+                                f"agent '{agent_name}' may not spawn to "
+                                f"'{assignee}' (allowed: {', '.join(allowed) or 'none'})"))
                 continue
             # Sub-stories of an epic inherit the epic's category so they sit in
             # the same wiki folder.
